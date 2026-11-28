@@ -1,53 +1,13 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-
-export type Protocol = "tcp" | "tcp6" | "udp" | "udp6";
-export type CaptureStatus = "active" | "permission_required" | "unavailable";
-
-export interface AppInfo {
-  name: string;
-  version: string;
-  os: string;
-  arch: string;
-}
-
-export interface NetworkConnection {
-  inode: number;
-  protocol: Protocol;
-  pid: number | null;
-  processName: string | null;
-  uid: number;
-  localIp: string;
-  localPort: number;
-  remoteIp: string;
-  remotePort: number;
-  domain: string | null;
-  domainSource: string | null;
-  state: string;
-  isLoopback: boolean;
-}
-
-export interface ConnectionEvent {
-  id: number;
-  timestampMs: number;
-  protocol: Protocol;
-  pid: number | null;
-  processName: string | null;
-  localPort: number;
-  remoteIp: string;
-  remotePort: number;
-  domain: string | null;
-  domainSource: string | null;
-  state: string;
-}
-
-export interface NetworkSnapshot {
-  timestampMs: number;
-  captureStatus: CaptureStatus;
-  executablePath: string | null;
-  connections: NetworkConnection[];
-  recentEvents: ConnectionEvent[];
-}
+import type {
+  AppInfo,
+  ConnectionEvent,
+  NetworkSnapshot,
+  SpeedTestProgress,
+  SpeedTestResult,
+  WifiStatus,
+} from "@/types/network";
 
 export function isTauriRuntime(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -65,10 +25,62 @@ export async function clearNetworkEvents(): Promise<void> {
   return invoke<void>("clear_network_events");
 }
 
+export async function getNetworkHistory(
+  hours: number,
+  search: string
+): Promise<ConnectionEvent[]> {
+  return invoke<ConnectionEvent[]>("get_network_history", { hours, search });
+}
+
+export async function clearNetworkHistory(): Promise<void> {
+  return invoke<void>("clear_network_history");
+}
+
 export async function subscribeToNetworkSnapshots(
   onSnapshot: (snapshot: NetworkSnapshot) => void
 ): Promise<UnlistenFn> {
   return listen<NetworkSnapshot>("network:snapshot", (event) => {
     onSnapshot(event.payload);
   });
+}
+
+export async function runInternetSpeedTest(): Promise<SpeedTestResult> {
+  return invoke<SpeedTestResult>("run_internet_speed_test");
+}
+
+export async function subscribeToSpeedTestProgress(
+  onProgress: (progress: SpeedTestProgress) => void
+): Promise<UnlistenFn> {
+  return listen<SpeedTestProgress>("speedtest:progress", (event) => {
+    onProgress(event.payload);
+  });
+}
+
+export async function getWifiStatus(rescan = false): Promise<WifiStatus> {
+  return invoke<WifiStatus>("get_wifi_status", { rescan });
+}
+
+export async function setWifiRadio(enabled: boolean): Promise<void> {
+  return invoke<void>("set_wifi_radio", { enabled });
+}
+
+export async function connectWifi(
+  ssid: string,
+  password?: string
+): Promise<string> {
+  return invoke<string>("connect_wifi", {
+    ssid,
+    password: password ?? null,
+  });
+}
+
+export async function disconnectWifi(device: string): Promise<void> {
+  return invoke<void>("disconnect_wifi", { device });
+}
+
+export async function setWifiDns(
+  connectionUuid: string,
+  dnsServers: string[]
+): Promise<void> {
+  return invoke<void>("set_wifi_dns", { connectionUuid, dnsServers });
 }

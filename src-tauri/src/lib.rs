@@ -41,6 +41,14 @@ pub fn run() {
             commands::get_app_info,
             commands::get_network_snapshot,
             commands::clear_network_events,
+            commands::get_network_history,
+            commands::clear_network_history,
+            commands::run_internet_speed_test,
+            commands::get_wifi_status,
+            commands::set_wifi_radio,
+            commands::connect_wifi,
+            commands::disconnect_wifi,
+            commands::set_wifi_dns,
         ])
         .run(tauri::generate_context!())
         .expect("error while building tauri application");
