@@ -112,7 +112,13 @@ export function NetworkAnalytics() {
             totalTxBytes={stats.totalTxBytes}
           />
 
-          <TopBreakdown topApps={stats.topApps} topDomains={stats.topDomains} />
+          <TopBreakdown
+            topApps={stats.topApps}
+            topDomains={stats.topDomains}
+            onSelectQuery={(value) =>
+              setQuery((prev) => (prev === value ? "" : value))
+            }
+          />
 
           <Tabs
             value={tab}

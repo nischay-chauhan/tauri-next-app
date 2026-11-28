@@ -6,6 +6,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Pagination } from "@/components/ui/pagination";
 import { Skeleton } from "@/components/ui/skeleton";
+import { usePagination } from "@/hooks/usePagination";
+import { classifyDomain } from "@/lib/classify";
 import {
   formatDateTime,
   formatEndpoint,
@@ -29,8 +31,9 @@ export function HistoryPanel({ inTauri, query }: HistoryPanelProps) {
   const [hours, setHours] = useState(24);
   const [rows, setRows] = useState<ConnectionEvent[]>([]);
   const [loading, setLoading] = useState(false);
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(15);
+
+  const { page, pageSize, totalItems, visibleItems, setPage, changePageSize } =
+    usePagination(rows, 15);
 
   const load = useCallback(async () => {
     if (!inTauri) return;
@@ -51,10 +54,7 @@ export function HistoryPanel({ inTauri, query }: HistoryPanelProps) {
       setLoading(true);
       void getNetworkHistory(hours, query)
         .then((data) => {
-          if (active) {
-            setRows(data);
-            setPage(1);
-          }
+          if (active) setRows(data);
         })
         .finally(() => {
           if (active) setLoading(false);
@@ -99,10 +99,6 @@ export function HistoryPanel({ inTauri, query }: HistoryPanelProps) {
     await load();
   }
 
-  const totalPages = Math.max(1, Math.ceil(rows.length / pageSize));
-  const safePage = Math.min(page, totalPages);
-  const visible = rows.slice((safePage - 1) * pageSize, safePage * pageSize);
-
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -111,7 +107,10 @@ export function HistoryPanel({ inTauri, query }: HistoryPanelProps) {
             <button
               key={w.hours}
               type="button"
-              onClick={() => setHours(w.hours)}
+              onClick={() => {
+                setHours(w.hours);
+                setPage(1);
+              }}
               className={`cursor-pointer rounded-md px-2.5 py-1 font-medium transition-colors ${
                 hours === w.hours
                   ? "bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900"
@@ -124,7 +123,11 @@ export function HistoryPanel({ inTauri, query }: HistoryPanelProps) {
         </div>
 
         <div className="flex items-center gap-2">
-          <Button size="sm" onClick={() => void load()} disabled={!inTauri || loading}>
+          <Button
+            size="sm"
+            onClick={() => void load()}
+            disabled={!inTauri || loading}
+          >
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
             Reload
           </Button>
@@ -160,7 +163,7 @@ export function HistoryPanel({ inTauri, query }: HistoryPanelProps) {
                     </td>
                   </tr>
                 ))
-              ) : visible.length === 0 ? (
+              ) : visibleItems.length === 0 ? (
                 <tr>
                   <td colSpan={5} className="px-3 py-10 text-center text-zinc-500">
                     {inTauri
@@ -169,54 +172,62 @@ export function HistoryPanel({ inTauri, query }: HistoryPanelProps) {
                   </td>
                 </tr>
               ) : (
-                visible.map((ev) => (
-                  <tr
-                    key={ev.id}
-                    className="hover:bg-zinc-50/80 dark:hover:bg-zinc-900/60"
-                  >
-                    <td className="px-3 py-2.5 font-mono tabular-nums text-zinc-500">
-                      {formatDateTime(ev.timestampMs)}
-                    </td>
-                    <td className="px-3 py-2.5 font-mono font-semibold">
-                      {ev.processName ?? "system"}
-                    </td>
-                    <td className="px-3 py-2.5">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-medium">
-                          {ev.domain ?? ev.remoteIp}
-                        </span>
-                        {ev.domainSource && (
-                          <Badge
-                            variant={sourceBadgeVariant(ev.domainSource)}
-                            className="rounded px-1.5 py-0 font-mono text-[10px]"
-                          >
-                            {ev.domainSource}
-                          </Badge>
-                        )}
-                      </div>
-                    </td>
-                    <td className="px-3 py-2.5 font-mono uppercase text-zinc-500">
-                      {ev.protocol}
-                    </td>
-                    <td className="px-3 py-2.5 font-mono tabular-nums text-zinc-500">
-                      {formatEndpoint(ev.remoteIp, ev.remotePort)}
-                    </td>
-                  </tr>
-                ))
+                visibleItems.map((ev) => {
+                  const category = classifyDomain(ev.domain);
+                  return (
+                    <tr
+                      key={ev.id}
+                      className="hover:bg-zinc-50/80 dark:hover:bg-zinc-900/60"
+                    >
+                      <td className="px-3 py-2.5 font-mono tabular-nums text-zinc-500">
+                        {formatDateTime(ev.timestampMs)}
+                      </td>
+                      <td className="px-3 py-2.5 font-mono font-semibold">
+                        {ev.processName ?? "system"}
+                      </td>
+                      <td className="px-3 py-2.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-medium">
+                            {ev.domain ?? ev.remoteIp}
+                          </span>
+                          {category && (
+                            <Badge
+                              variant={category.variant}
+                              className="rounded px-1.5 py-0 text-[10px]"
+                            >
+                              {category.label}
+                            </Badge>
+                          )}
+                          {ev.domainSource && (
+                            <Badge
+                              variant={sourceBadgeVariant(ev.domainSource)}
+                              className="rounded px-1.5 py-0 font-mono text-[10px]"
+                            >
+                              {ev.domainSource}
+                            </Badge>
+                          )}
+                        </div>
+                      </td>
+                      <td className="px-3 py-2.5 font-mono uppercase text-zinc-500">
+                        {ev.protocol}
+                      </td>
+                      <td className="px-3 py-2.5 font-mono tabular-nums text-zinc-500">
+                        {formatEndpoint(ev.remoteIp, ev.remotePort)}
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>
         </div>
 
         <Pagination
-          page={safePage}
+          page={page}
           pageSize={pageSize}
-          totalItems={rows.length}
+          totalItems={totalItems}
           onPageChange={setPage}
-          onPageSizeChange={(size) => {
-            setPageSize(size);
-            setPage(1);
-          }}
+          onPageSizeChange={changePageSize}
         />
       </div>
     </div>
