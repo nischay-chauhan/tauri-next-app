@@ -1,8 +1,10 @@
+use super::quic::parse_quic_initial_sni;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DomainSource {
     TlsSni,
+    QuicSni,
     Dns,
     HttpHost,
 }
@@ -11,6 +13,7 @@ impl DomainSource {
     pub fn as_str(self) -> &'static str {
         match self {
             DomainSource::TlsSni => "TLS SNI",
+            DomainSource::QuicSni => "QUIC SNI",
             DomainSource::Dns => "DNS",
             DomainSource::HttpHost => "HTTP",
         }
@@ -33,13 +36,27 @@ pub enum PacketFinding {
     },
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FlowTuple {
+    pub src_ip: IpAddr,
+    pub src_port: u16,
+    pub dst_ip: IpAddr,
+    pub dst_port: u16,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FrameAnalysis {
+    pub flow: FlowTuple,
+    pub finding: Option<PacketFinding>,
+}
+
 /// Link-layer hardware types from `<linux/if_arp.h>`.
 pub const ARPHRD_ETHER: u16 = 1;
 pub const ARPHRD_LOOPBACK: u16 = 772;
 pub const ARPHRD_NONE: u16 = 65534;
 
-/// Parses a raw link-layer frame captured via `AF_PACKET` (`SOCK_RAW`) into domain findings.
-pub fn inspect_frame(hatype: u16, frame: &[u8]) -> Option<PacketFinding> {
+/// Parses a raw link-layer frame into its 4-tuple flow and optional domain finding.
+pub fn analyze_frame(hatype: u16, frame: &[u8]) -> Option<FrameAnalysis> {
     let (ethertype, ip_pkt) = match hatype {
         ARPHRD_NONE => {
             let version = frame.first().map(|b| b >> 4)?;
@@ -51,10 +68,7 @@ pub fn inspect_frame(hatype: u16, frame: &[u8]) -> Option<PacketFinding> {
             (et, frame)
         }
         ARPHRD_ETHER | ARPHRD_LOOPBACK => strip_ethernet(frame)?,
-        _ => {
-            // Best-effort fallback if frame starts with an Ethernet header.
-            strip_ethernet(frame)?
-        }
+        _ => strip_ethernet(frame)?,
     };
 
     let (src_ip, dst_ip, proto, transport) = match ethertype {
@@ -64,10 +78,42 @@ pub fn inspect_frame(hatype: u16, frame: &[u8]) -> Option<PacketFinding> {
     };
 
     match proto {
-        6 => inspect_tcp(src_ip, dst_ip, transport),
-        17 => inspect_udp(src_ip, dst_ip, transport),
+        6 if transport.len() >= 20 => {
+            let src_port = u16::from_be_bytes([transport[0], transport[1]]);
+            let dst_port = u16::from_be_bytes([transport[2], transport[3]]);
+            let finding = inspect_tcp(src_ip, dst_ip, transport);
+            Some(FrameAnalysis {
+                flow: FlowTuple {
+                    src_ip,
+                    src_port,
+                    dst_ip,
+                    dst_port,
+                },
+                finding,
+            })
+        }
+        17 if transport.len() >= 8 => {
+            let src_port = u16::from_be_bytes([transport[0], transport[1]]);
+            let dst_port = u16::from_be_bytes([transport[2], transport[3]]);
+            let finding = inspect_udp(src_ip, dst_ip, transport);
+            Some(FrameAnalysis {
+                flow: FlowTuple {
+                    src_ip,
+                    src_port,
+                    dst_ip,
+                    dst_port,
+                },
+                finding,
+            })
+        }
         _ => None,
     }
+}
+
+/// Convenience helper returning only domain findings for a frame.
+#[cfg(test)]
+pub fn inspect_frame(hatype: u16, frame: &[u8]) -> Option<PacketFinding> {
+    analyze_frame(hatype, frame).and_then(|a| a.finding)
 }
 
 fn strip_ethernet(frame: &[u8]) -> Option<(u16, &[u8])> {
@@ -167,7 +213,7 @@ fn inspect_tcp(src_ip: IpAddr, dst_ip: IpAddr, tcp: &[u8]) -> Option<PacketFindi
     None
 }
 
-fn inspect_udp(_src_ip: IpAddr, _dst_ip: IpAddr, udp: &[u8]) -> Option<PacketFinding> {
+fn inspect_udp(src_ip: IpAddr, dst_ip: IpAddr, udp: &[u8]) -> Option<PacketFinding> {
     if udp.len() < 8 {
         return None;
     }
@@ -185,6 +231,19 @@ fn inspect_udp(_src_ip: IpAddr, _dst_ip: IpAddr, udp: &[u8]) -> Option<PacketFin
         return Some(PacketFinding::DnsResolution { domain, ips });
     }
 
+    if dst_port == 443
+        && let Some(domain) = parse_quic_initial_sni(payload)
+    {
+        return Some(PacketFinding::FlowDomain {
+            src_ip,
+            src_port,
+            dst_ip,
+            dst_port,
+            domain,
+            source: DomainSource::QuicSni,
+        });
+    }
+
     None
 }
 
@@ -196,7 +255,11 @@ pub fn parse_tls_sni(payload: &[u8]) -> Option<String> {
     }
     let record_len = u16::from_be_bytes([payload[3], payload[4]]) as usize;
     let hs = payload.get(5..payload.len().min(5 + record_len))?;
+    parse_tls_client_hello_handshake(hs)
+}
 
+/// Extracts SNI directly from a TLS Handshake ClientHello message (used by TLS and QUIC CRYPTO).
+pub fn parse_tls_client_hello_handshake(hs: &[u8]) -> Option<String> {
     // Handshake: HandshakeType=0x01 (ClientHello)
     if hs.len() < 39 || hs[0] != 0x01 {
         return None;

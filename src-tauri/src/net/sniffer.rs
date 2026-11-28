@@ -1,5 +1,5 @@
 use super::MonitorState;
-use super::packet::{PacketFinding, inspect_frame};
+use super::packet::{PacketFinding, analyze_frame};
 use serde::Serialize;
 use std::io;
 use std::mem;
@@ -16,9 +16,6 @@ pub enum CaptureStatus {
 }
 
 /// Starts a background `AF_PACKET` raw socket sniffer if `CAP_NET_RAW` is available.
-///
-/// When running without `CAP_NET_RAW`, returns `CaptureStatus::PermissionRequired`
-/// instead of failing so `/proc` socket monitoring still works cleanly.
 pub fn start_sniffer(state: Arc<MonitorState>) -> CaptureStatus {
     match open_packet_socket() {
         Ok(fd) => {
@@ -47,10 +44,8 @@ fn open_packet_socket() -> io::Result<OwnedFd> {
         return Err(io::Error::last_os_error());
     }
 
-    // Wrap immediately in OwnedFd so the descriptor cannot leak on subsequent error.
     let fd = unsafe { OwnedFd::from_raw_fd(raw_fd) };
 
-    // Increase socket receive buffer to reduce drops under browser bursts.
     let buf_size: libc::c_int = 2 * 1024 * 1024;
     unsafe {
         libc::setsockopt(
@@ -97,25 +92,35 @@ fn run_capture_loop(fd: OwnedFd, state: &MonitorState) {
             continue;
         }
 
-        // Only inspect packets addressed to this host (DNS replies) or outgoing from this host (SNI/HTTP).
-        if sll.sll_pkttype != libc::PACKET_HOST && sll.sll_pkttype != libc::PACKET_OUTGOING {
+        let is_outgoing = sll.sll_pkttype == libc::PACKET_OUTGOING;
+        let is_incoming = sll.sll_pkttype == libc::PACKET_HOST;
+        if !is_outgoing && !is_incoming {
             continue;
         }
 
-        if let Some(finding) = inspect_frame(sll.sll_hatype, &buf[..n]) {
-            match finding {
-                PacketFinding::DnsResolution { domain, ips } => {
-                    state.record_dns_resolution(domain, &ips);
-                }
-                PacketFinding::FlowDomain {
-                    src_ip: _,
-                    src_port,
-                    dst_ip,
-                    dst_port,
-                    domain,
-                    source,
-                } => {
-                    state.record_flow_domain(src_port, dst_ip, dst_port, domain, source);
+        if let Some(analysis) = analyze_frame(sll.sll_hatype, &buf[..n]) {
+            let flow = analysis.flow;
+            if is_outgoing {
+                state.record_flow_bytes(flow.src_port, flow.dst_ip, flow.dst_port, 0, n as u64);
+            } else {
+                state.record_flow_bytes(flow.dst_port, flow.src_ip, flow.src_port, n as u64, 0);
+            }
+
+            if let Some(finding) = analysis.finding {
+                match finding {
+                    PacketFinding::DnsResolution { domain, ips } => {
+                        state.record_dns_resolution(domain, &ips);
+                    }
+                    PacketFinding::FlowDomain {
+                        src_ip: _,
+                        src_port,
+                        dst_ip,
+                        dst_port,
+                        domain,
+                        source,
+                    } => {
+                        state.record_flow_domain(src_port, dst_ip, dst_port, domain, source);
+                    }
                 }
             }
         }
