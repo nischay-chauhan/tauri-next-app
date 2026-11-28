@@ -2,6 +2,7 @@
 
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 
 interface PaginationProps {
   page: number;
@@ -10,6 +11,8 @@ interface PaginationProps {
   onPageChange: (page: number) => void;
   onPageSizeChange?: (size: number) => void;
 }
+
+const PAGE_SIZES = [15, 25, 50];
 
 export function Pagination({
   page,
@@ -24,24 +27,34 @@ export function Pagination({
   const end = Math.min(safePage * pageSize, totalItems);
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-zinc-200 px-3 py-2.5 text-xs text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
+    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-zinc-200 px-3 py-2.5 text-xs text-zinc-600 dark:border-zinc-800 dark:text-zinc-400">
       <div className="flex items-center gap-3">
         <span className="font-mono tabular-nums">
           {start}–{end} of {totalItems}
         </span>
+
         {onPageSizeChange && (
-          <select
+          <div
+            role="group"
             aria-label="Rows per page"
-            value={pageSize}
-            onChange={(e) => onPageSizeChange(Number(e.target.value))}
-            className="h-7 rounded-md border border-zinc-300 bg-white px-2 text-xs text-zinc-800 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200"
+            className="inline-flex items-center gap-0.5 rounded-lg border border-zinc-200 bg-zinc-100 p-0.5 dark:border-zinc-800 dark:bg-zinc-900"
           >
-            {[15, 25, 50].map((size) => (
-              <option key={size} value={size}>
-                {size} / page
-              </option>
+            {PAGE_SIZES.map((size) => (
+              <button
+                key={size}
+                type="button"
+                onClick={() => onPageSizeChange(size)}
+                className={cn(
+                  "cursor-pointer rounded-md px-2 py-0.5 font-mono text-[11px] font-medium transition-colors",
+                  pageSize === size
+                    ? "bg-white text-zinc-900 shadow-xs dark:bg-zinc-800 dark:text-zinc-50"
+                    : "text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100"
+                )}
+              >
+                {size}
+              </button>
             ))}
-          </select>
+          </div>
         )}
       </div>
 

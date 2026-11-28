@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Activity, Gauge, Home, LineChart, Wifi } from "lucide-react";
+import { ThemeToggle } from "@/components/layout/ThemeToggle";
 import { Badge } from "@/components/ui/badge";
 import { useIsTauriRuntime } from "@/hooks/useIsTauriRuntime";
 import { cn } from "@/lib/utils";
@@ -19,7 +20,7 @@ export function Navbar() {
   const inTauri = useIsTauriRuntime();
 
   return (
-    <header className="sticky top-0 z-30 border-b border-zinc-200 bg-white/85 backdrop-blur-md dark:border-zinc-800 dark:bg-zinc-950/85">
+    <header className="sticky top-0 z-30 border-b border-zinc-200 bg-white/90 backdrop-blur-md dark:border-zinc-800 dark:bg-zinc-950/90">
       <div className="mx-auto flex h-14 max-w-6xl items-center justify-between px-6">
         <div className="flex items-center gap-6">
           <Link
@@ -35,7 +36,9 @@ export function Navbar() {
           <nav className="flex items-center gap-1">
             {NAV_ITEMS.map(({ href, label, icon: Icon }) => {
               const active =
-                href === "/" ? pathname === "/" : pathname.startsWith(href.slice(0, -1));
+                href === "/"
+                  ? pathname === "/"
+                  : pathname.startsWith(href.slice(0, -1));
               return (
                 <Link
                   key={href}
@@ -55,15 +58,18 @@ export function Navbar() {
           </nav>
         </div>
 
-        <Badge variant={inTauri ? "success" : "warning"}>
-          {inTauri && (
-            <span className="relative flex h-2 w-2">
-              <span className="animate-live-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-              <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
-            </span>
-          )}
-          {inTauri ? "Tauri Engine Ready" : "Browser Preview"}
-        </Badge>
+        <div className="flex items-center gap-2">
+          <ThemeToggle />
+          <Badge variant={inTauri ? "success" : "warning"}>
+            {inTauri && (
+              <span className="relative flex h-2 w-2">
+                <span className="animate-live-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+                <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
+              </span>
+            )}
+            {inTauri ? "Tauri Engine Ready" : "Browser Preview"}
+          </Badge>
+        </div>
       </div>
     </header>
   );
