@@ -48,6 +48,18 @@ export async function runInternetSpeedTest(): Promise<SpeedTestResult> {
   return invoke<SpeedTestResult>("run_internet_speed_test");
 }
 
+export async function getSpeedTestHistory(): Promise<SpeedTestResult[]> {
+  return invoke<SpeedTestResult[]>("get_speed_test_history");
+}
+
+export async function clearSpeedTestHistory(): Promise<void> {
+  return invoke<void>("clear_speed_test_history");
+}
+
+export async function forgetWifiProfile(uuid: string): Promise<void> {
+  return invoke<void>("forget_wifi_profile", { uuid });
+}
+
 export async function subscribeToSpeedTestProgress(
   onProgress: (progress: SpeedTestProgress) => void
 ): Promise<UnlistenFn> {

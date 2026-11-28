@@ -53,10 +53,35 @@ pub fn clear_network_history(state: tauri::State<'_, Arc<MonitorState>>) {
     state.clear_history();
 }
 
-/// Runs a live ping, jitter, download, and upload speed test.
+/// Runs a live ping, jitter, download, and upload speed test and saves it to SQLite.
 #[tauri::command]
-pub async fn run_internet_speed_test(app: tauri::AppHandle) -> Result<SpeedTestResult, String> {
-    run_speed_test(app).await
+pub async fn run_internet_speed_test(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, Arc<MonitorState>>,
+) -> Result<SpeedTestResult, String> {
+    let result = run_speed_test(app).await?;
+    state.record_speed_test(&result);
+    Ok(result)
+}
+
+/// Returns recent speed test runs from SQLite.
+#[tauri::command]
+pub fn get_speed_test_history(state: tauri::State<'_, Arc<MonitorState>>) -> Vec<SpeedTestResult> {
+    state.query_speed_tests(15)
+}
+
+/// Clears saved speed test history from SQLite.
+#[tauri::command]
+pub fn clear_speed_test_history(state: tauri::State<'_, Arc<MonitorState>>) {
+    state.clear_speed_tests();
+}
+
+/// Deletes a saved Wi-Fi connection profile by UUID.
+#[tauri::command]
+pub async fn forget_wifi_profile(uuid: String) -> Result<(), String> {
+    tokio::task::spawn_blocking(move || wifi::forget_wifi_profile(&uuid))
+        .await
+        .map_err(|e| format!("Forget Wi-Fi task failed: {e}"))?
 }
 
 /// Reads current Wi-Fi radio state, interface IP/DNS, and visible networks via NetworkManager.

@@ -1,5 +1,6 @@
 use super::ConnectionEvent;
 use super::procfs::Protocol;
+use super::speedtest::SpeedTestResult;
 use rusqlite::{Connection, params};
 use std::fs;
 use std::path::PathBuf;
@@ -36,7 +37,18 @@ impl HistoryStore {
                  domain_source TEXT,
                  state TEXT NOT NULL
              );
-             CREATE INDEX IF NOT EXISTS idx_events_ts ON connection_events(timestamp_ms DESC);",
+             CREATE INDEX IF NOT EXISTS idx_events_ts ON connection_events(timestamp_ms DESC);
+             CREATE TABLE IF NOT EXISTS speed_tests (
+                 id INTEGER PRIMARY KEY AUTOINCREMENT,
+                 tested_at_ms INTEGER NOT NULL,
+                 min_ping_ms REAL NOT NULL,
+                 avg_ping_ms REAL NOT NULL,
+                 jitter_ms REAL NOT NULL,
+                 packet_loss_pct REAL NOT NULL,
+                 download_mbps REAL NOT NULL,
+                 upload_mbps REAL NOT NULL,
+                 server TEXT NOT NULL
+             );",
         )?;
         Ok(Self {
             conn: Mutex::new(conn),
@@ -166,6 +178,64 @@ impl HistoryStore {
             let _ = guard.execute("DELETE FROM connection_events", []);
         }
     }
+
+    pub fn insert_speed_test(&self, res: &SpeedTestResult) {
+        let Ok(guard) = self.conn.lock() else {
+            return;
+        };
+        let _ = guard.execute(
+            "INSERT INTO speed_tests
+             (tested_at_ms, min_ping_ms, avg_ping_ms, jitter_ms, packet_loss_pct, download_mbps, upload_mbps, server)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![
+                res.tested_at_ms as i64,
+                res.min_ping_ms,
+                res.avg_ping_ms,
+                res.jitter_ms,
+                res.packet_loss_pct,
+                res.download_mbps,
+                res.upload_mbps,
+                res.server,
+            ],
+        );
+    }
+
+    pub fn query_speed_tests(&self, limit: usize) -> Vec<SpeedTestResult> {
+        let Ok(guard) = self.conn.lock() else {
+            return Vec::new();
+        };
+        let Ok(mut stmt) = guard.prepare(
+            "SELECT tested_at_ms, min_ping_ms, avg_ping_ms, jitter_ms, packet_loss_pct, download_mbps, upload_mbps, server
+             FROM speed_tests
+             ORDER BY id DESC
+             LIMIT ?1",
+        ) else {
+            return Vec::new();
+        };
+
+        let Ok(iter) = stmt.query_map(params![limit as i64], |row| {
+            Ok(SpeedTestResult {
+                tested_at_ms: row.get::<_, i64>(0)? as u64,
+                min_ping_ms: row.get(1)?,
+                avg_ping_ms: row.get(2)?,
+                jitter_ms: row.get(3)?,
+                packet_loss_pct: row.get(4)?,
+                download_mbps: row.get(5)?,
+                upload_mbps: row.get(6)?,
+                server: row.get(7)?,
+            })
+        }) else {
+            return Vec::new();
+        };
+
+        iter.flatten().collect()
+    }
+
+    pub fn clear_speed_tests(&self) {
+        if let Ok(guard) = self.conn.lock() {
+            let _ = guard.execute("DELETE FROM speed_tests", []);
+        }
+    }
 }
 
 fn default_db_path() -> Option<PathBuf> {
@@ -260,5 +330,31 @@ mod tests {
 
         store.clear_all();
         assert!(store.query_events(0, "", 10).is_empty());
+    }
+
+    #[test]
+    fn stores_and_queries_speed_tests() {
+        let conn = Connection::open_in_memory().expect("in-memory sqlite");
+        let store = HistoryStore::from_connection(conn).expect("schema init");
+
+        let res = SpeedTestResult {
+            min_ping_ms: 11.2,
+            avg_ping_ms: 13.4,
+            jitter_ms: 1.8,
+            packet_loss_pct: 0.0,
+            download_mbps: 184.5,
+            upload_mbps: 42.1,
+            server: "Cloudflare Edge".to_string(),
+            tested_at_ms: 1_700_000_123_000,
+        };
+        store.insert_speed_test(&res);
+
+        let rows = store.query_speed_tests(10);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].download_mbps, 184.5);
+        assert_eq!(rows[0].upload_mbps, 42.1);
+
+        store.clear_speed_tests();
+        assert!(store.query_speed_tests(10).is_empty());
     }
 }

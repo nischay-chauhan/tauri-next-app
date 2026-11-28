@@ -71,6 +71,9 @@ export interface SpeedTestProgress {
   progressPct: number;
   currentMbps: number;
   pingMs: number | null;
+  downloadMbps: number | null;
+  elapsedSecs: number;
+  bytesTransferred: number;
 }
 
 export interface SpeedTestResult {
@@ -105,8 +108,15 @@ export interface ActiveWifiInterface {
   dnsServers: string[];
 }
 
+export interface SavedWifiProfile {
+  name: string;
+  uuid: string;
+  autoconnect: boolean;
+}
+
 export interface WifiStatus {
   radioEnabled: boolean;
   activeInterface: ActiveWifiInterface | null;
   networks: WifiNetwork[];
+  savedProfiles: SavedWifiProfile[];
 }

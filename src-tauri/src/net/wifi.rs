@@ -18,6 +18,14 @@ pub struct WifiNetwork {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct SavedWifiProfile {
+    pub name: String,
+    pub uuid: String,
+    pub autoconnect: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ActiveWifiInterface {
     pub device: String,
     pub state: String,
@@ -34,6 +42,7 @@ pub struct WifiStatus {
     pub radio_enabled: bool,
     pub active_interface: Option<ActiveWifiInterface>,
     pub networks: Vec<WifiNetwork>,
+    pub saved_profiles: Vec<SavedWifiProfile>,
 }
 
 pub fn get_wifi_status(rescan: bool) -> Result<WifiStatus, String> {
@@ -46,11 +55,13 @@ pub fn get_wifi_status(rescan: bool) -> Result<WifiStatus, String> {
     } else {
         Vec::new()
     };
+    let saved_profiles = read_saved_wifi_profiles();
 
     Ok(WifiStatus {
         radio_enabled,
         active_interface,
         networks,
+        saved_profiles,
     })
 }
 
@@ -86,6 +97,15 @@ pub fn disconnect_wifi(device: &str) -> Result<(), String> {
     Ok(())
 }
 
+pub fn forget_wifi_profile(uuid: &str) -> Result<(), String> {
+    let clean = uuid.trim();
+    if clean.is_empty() {
+        return Err("Connection UUID is required.".to_string());
+    }
+    run_nmcli(&["connection", "delete", "uuid", clean])?;
+    Ok(())
+}
+
 pub fn set_wifi_dns(connection_uuid: &str, dns_servers: &[String]) -> Result<(), String> {
     let uuid = connection_uuid.trim();
     if uuid.is_empty() {
@@ -105,8 +125,15 @@ pub fn set_wifi_dns(connection_uuid: &str, dns_servers: &[String]) -> Result<(),
     }
 
     if validated.is_empty() {
-        // Restore automatic DHCP DNS.
-        run_nmcli(&["connection", "modify", uuid, "ipv4.dns", "", "ipv4.ignore-auto-dns", "no"])?;
+        run_nmcli(&[
+            "connection",
+            "modify",
+            uuid,
+            "ipv4.dns",
+            "",
+            "ipv4.ignore-auto-dns",
+            "no",
+        ])?;
     } else {
         let joined = validated.join(" ");
         run_nmcli(&[
@@ -122,6 +149,35 @@ pub fn set_wifi_dns(connection_uuid: &str, dns_servers: &[String]) -> Result<(),
 
     run_nmcli(&["connection", "up", uuid])?;
     Ok(())
+}
+
+fn read_saved_wifi_profiles() -> Vec<SavedWifiProfile> {
+    let Ok(raw) = run_nmcli(&[
+        "-t",
+        "-e",
+        "yes",
+        "-f",
+        "NAME,UUID,TYPE,AUTOCONNECT",
+        "connection",
+        "show",
+    ]) else {
+        return Vec::new();
+    };
+
+    raw.lines()
+        .filter_map(|line| {
+            let cols = split_nmcli_escaped(line);
+            if cols.len() >= 4 && cols[2] == "802-11-wireless" {
+                Some(SavedWifiProfile {
+                    name: cols[0].clone(),
+                    uuid: cols[1].clone(),
+                    autoconnect: cols[3].eq_ignore_ascii_case("yes"),
+                })
+            } else {
+                None
+            }
+        })
+        .collect()
 }
 
 fn read_active_wifi_interface() -> Result<Option<ActiveWifiInterface>, String> {
@@ -192,7 +248,8 @@ fn read_active_wifi_interface() -> Result<Option<ActiveWifiInterface>, String> {
 
 fn read_active_uuids_by_device() -> HashMap<String, String> {
     let mut map = HashMap::new();
-    let Ok(raw) = run_nmcli(&["-t", "-e", "yes", "-f", "UUID,DEVICE", "connection", "show", "--active"])
+    let Ok(raw) =
+        run_nmcli(&["-t", "-e", "yes", "-f", "UUID,DEVICE", "connection", "show", "--active"])
     else {
         return map;
     };

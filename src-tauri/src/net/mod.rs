@@ -460,6 +460,25 @@ impl MonitorState {
         }
     }
 
+    pub fn record_speed_test(&self, res: &speedtest::SpeedTestResult) {
+        if let Some(history) = &self.history {
+            history.insert_speed_test(res);
+        }
+    }
+
+    pub fn query_speed_tests(&self, limit: usize) -> Vec<speedtest::SpeedTestResult> {
+        self.history
+            .as_ref()
+            .map(|h| h.query_speed_tests(limit))
+            .unwrap_or_default()
+    }
+
+    pub fn clear_speed_tests(&self) {
+        if let Some(history) = &self.history {
+            history.clear_speed_tests();
+        }
+    }
+
     fn update_events(
         &self,
         now_ms: u64,

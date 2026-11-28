@@ -44,10 +44,13 @@ pub fn run() {
             commands::get_network_history,
             commands::clear_network_history,
             commands::run_internet_speed_test,
+            commands::get_speed_test_history,
+            commands::clear_speed_test_history,
             commands::get_wifi_status,
             commands::set_wifi_radio,
             commands::connect_wifi,
             commands::disconnect_wifi,
+            commands::forget_wifi_profile,
             commands::set_wifi_dns,
         ])
         .run(tauri::generate_context!())
